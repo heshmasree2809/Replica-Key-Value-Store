@@ -1,7 +1,4 @@
-'''
-    @Author: Sonu Gupta
-    @Purpose: This file acts as a 'Co-rdinator' and 'Replica'. It handles requests from other clients/Co-ordinator
-'''
+
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 import logging

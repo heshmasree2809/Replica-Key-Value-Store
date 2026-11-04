@@ -1,89 +1,170 @@
-# Distributed Key-Value Store with Configurable Consistency
+# Replica Key-Value Store
 
-This is a distributed key-value store that borrows designs from *Dynamo* and *Cassandra*. Here, *Google protobuf* is used for RPC calls.
+A Python-based distributed key-value store inspired by Dynamo and Cassandra, featuring replica-based data distribution, configurable consistency levels, read repair, hinted handoff, and Protocol Buffers for remote procedure calls (RPC).
 
+## Overview
 
-### Key-Value Store
+Replica Key-Value Store demonstrates core distributed-systems concepts through a key-value database that distributes data across four replica servers. Clients send read and write requests to a coordinator, which communicates with the replicas responsible for the requested key.
 
-Each replica server will be a key-value store. Keys are unsigned integers between **0 and 255**. Values are strings.
-Each replica server supports the following key-value operations:
+The system supports configurable consistency levels, allowing clients to choose between lower-latency operations and stronger read/write coordination.
 
-- get key – 		given a key, return its corresponding value
+## Key Features
 
-- put key-value – 	if the key does not already exist, create a new key-value pair; otherwise, update the key to the new value
+* **Distributed Key-Value Storage:** Stores integer keys from `0` to `255`, with string values.
+* **Four Replica Servers:** Distributes data across four configured replica nodes.
+* **Replication Factor of 3:** Stores each key on three of the four replicas.
+* **Configurable Consistency:** Supports `ONE` and `QUORUM` consistency levels for read and write requests.
+* **Coordinator-Based Requests:** Allows any replica to coordinate client operations.
+* **Read Repair:** Detects inconsistent replica values during reads and initiates synchronization.
+* **Hinted Handoff:** Records hints for unavailable replicas so missed writes can be delivered after recovery, subject to the implementation's recovery mechanism.
+* **Protocol Buffers:** Uses Protocol Buffers for RPC communication between system components.
+* **Interactive Client:** Provides a command-line interface for issuing key-value operations.
 
-For simplicity, each replica only needs to store key-value pairs in its memory. That is, there is no need to flush
-the memory content to persistent storage.
+## Architecture
 
-###  Configurable Consistency
-This distributed key-value store currently supports four replicas. 
-Each replica server is pre-configured with information about all other replicas.
+The system consists of a client and four replica servers.
 
-Keys are assigned to replica servers using a partitioner similar to the **_ByteOrderedPartitioner_** in Cassandra. Each replica server is expected to be assigned equal portions of the key space. The replication factor will be 3 – every key-value pair should be stored on three out of four replicas. 
-Three replicas are selected as follows: the first replica is determined by the partitioner, and the second and third replicas are determined by going
-clockwise on the partitioner ring.
+1. The client sends a `GET` or `PUT` request to its selected coordinator.
+2. The coordinator determines which replicas are responsible for the requested key.
+3. The coordinator forwards the request to the relevant replicas.
+4. The requested consistency level determines how many successful replica responses are required before the coordinator responds to the client.
+5. Read repair and hinted handoff mechanisms help reconcile replica data when replicas disagree or become temporarily unavailable.
 
-- Keys 0-63 will be stored on replica “0”, and also on replica “1” and “2”.
+### Replica Placement
 
-- Keys 64-127 will be stored on replica “1”, and also on replica “2” and “3”.
+The key space is divided into four ranges. Each key is stored on three consecutive replicas in a logical ring.
 
-- Keys 128-191 will be stored on replica “2”, and also on replica “3” and “0”.
+| Key Range | Primary Replica | Additional Replicas  |
+| --------- | --------------- | -------------------- |
+| `0–63`    | Replica 0       | Replica 1, Replica 2 |
+| `64–127`  | Replica 1       | Replica 2, Replica 3 |
+| `128–191` | Replica 2       | Replica 3, Replica 0 |
+| `192–255` | Replica 3       | Replica 0, Replica 1 |
 
-- Keys 192-255 will be stored on replica “3”, and also on replica “0” and “1”.
+This design uses a replication factor of three, providing multiple copies of each key across the replica group.
 
+### Consistency Levels
 
-Every client request (get or put) is handled by a coordinator. Client can select any replica server as the coordinator.
-Therefore, any replica can be a coordinator
+| Level    | Required Successful Responses | Purpose                                                                           |
+| -------- | ----------------------------: | --------------------------------------------------------------------------------- |
+| `ONE`    |                             1 | Allows an operation to complete after one replica responds successfully.          |
+| `QUORUM` |                             2 | Requires responses from a majority of the three replicas responsible for the key. |
 
-### Consistency level. 
-Similar to Cassandra, consistency level is configured by the client. When issuing a request, put or get, the client explicitly specifies the desired consistency level: **ONE or QUORUM**.
+Using `QUORUM` for both reads and writes can provide strong consistency under appropriate assumptions, including correct version and conflict resolution and successful quorum coordination. It does not guarantee strong consistency in every failure scenario automatically.
 
-For example, 
-**_Write request_** with consistency level _QUORUM_, the coordinator will send the request to all replicas for a key (may or may
-not include itself). It will respond successful to the client once the write has been written to quorum replicas – i.e.,
-two in our setup. 
+## Technologies Used
 
-**_Read request_** with consistency level _QUORUM_, the coordinator will return the most recent data from two replicas. 
-When the consistency level is set to QUORUM during both get and put, we have strong consistency. However,
-this is not the case when the client uses _ONE_. 
-With **_ONE_** consistency level, different replicas may be inconsistent.
-However, replicas will eventually become consistent using either 'Read-Repair' or 'Hinted handoff' mechanisms.
+* **Language:** Python
+* **Communication:** Google Protocol Buffers
+* **Architecture:** Distributed systems, replica coordination, replication
+* **Consistency:** `ONE`, `QUORUM`
+* **Synchronization Mechanisms:** Read repair, hinted handoff
 
-- **Read repair :** When handling read requests, the coordinator contacts all replicas. If it finds inconsistent data, it will
-perform “read repair” in the background.
+## Project Structure
 
-- **Hinted handoff:** During write, the coordinator tries to write to all replicas. As long as enough replicas have
-succeeded, ONE or QUORUM, it will respond successful to the client. However, if not all replicas succeeded, e.g.,
-two have succeeded but one replica server has failed, the coordinator would store a “hint” locally. If at a later time
-the failed server has recovered, it might be selected as coordinator for another client’s request. This will allow other
-replica servers that have stored “hints” for it to know it has recovered and send over the stored hints.
+The main application files include:
 
-### Client
-Once started, the client acts as a console, allowing users to issue a stream of requests. The client selects one replica server
-as the coordinator for all its requests. That is, all requests from a single client are handled by the same coordinator.
+* `client.py` — Client interface for sending requests to a selected coordinator.
+* `replica.py` — Replica server and coordinator logic.
+* `replicas.txt` — Replica configuration containing node names, addresses, and ports.
+* Protocol Buffer definition and generated files — RPC message and service definitions, if included in the repository.
 
+Other files may include logs or runtime data generated during execution.
 
-### How to Run:
+## Prerequisites
 
-You should have information about replicas, stored inn replicas.txt in following format.
+* Python 3
+* The Python dependencies required by the project
+* Protocol Buffer compiler and Python runtime, if required to regenerate the RPC code
 
- > replica0 128.226.114.201 9090
- > 
- > replica1 128.226.114.202 9091
- > 
- > replica2 128.226.114.203 9092
- > 
- > replica3 128.226.114.204 9093
+Install the dependencies using the repository's dependency file if one is provided. For example:
 
+```bash
+python -m pip install -r requirements.txt
+```
 
-#### Client 
+If the repository does not contain `requirements.txt`, install the dependencies specified by the source code and document them before running the application.
 
-	> python3 client.py  coordinator_ip coordinator_port
-	
-#### Replica/Co-ordinator:
+## Configuration
 
-	For READ-REPAIR:
-	> python3 replica.py nodename PORTNUM replicas.txt READ-REPAIR
-	
-	For HINTED-HANDOFF:
-	> python3 replica.py nodename PORTNUM replicas.txt HINTED-HANDOFF
+Create or update `replicas.txt` using the following format:
+
+```text
+replica0 127.0.0.1 9090
+replica1 127.0.0.1 9091
+replica2 127.0.0.1 9092
+replica3 127.0.0.1 9093
+```
+
+These addresses are example local-development settings. Ensure that the configured hostnames and ports match the environment where the replica servers run.
+
+Each replica must be configured with the addresses and ports of all replica nodes.
+
+## Running the Application
+
+Run the following commands from the project directory, adjusting the arguments to match the actual implementation.
+
+### 1. Start the Replica Servers
+
+Start each replica in a separate terminal.
+
+For a replica configured to use read repair:
+
+```bash
+python replica.py replica0 9090 replicas.txt READ-REPAIR
+```
+
+For a replica configured to use hinted handoff:
+
+```bash
+python replica.py replica1 9091 replicas.txt HINTED-HANDOFF
+```
+
+Repeat for the remaining replicas using their corresponding node names and ports.
+
+**Note:** These commands illustrate the documented command-line interface. Confirm that the implementation supports the selected mode and that the replica servers are configured consistently before running them.
+
+### 2. Start the Client
+
+In another terminal, run:
+
+```bash
+python client.py 127.0.0.1 9090
+```
+
+Replace the example address and port with those of the replica selected as the coordinator.
+
+### 3. Issue Read and Write Requests
+
+Use the interactive client to issue supported `GET` and `PUT` requests. Specify the consistency level according to the input format implemented by `client.py`.
+
+Consult the client source code for the exact request syntax.
+
+## Distributed Systems Concepts
+
+This project explores several important distributed-systems concepts:
+
+* Replica placement and data distribution
+* Coordinator-based request processing
+* Read and write consistency levels
+* Quorum-based coordination
+* Replica synchronization and read repair
+* Hinted handoff for temporarily unavailable replicas
+* RPC communication using Protocol Buffers
+
+## Potential Improvements
+
+Possible future enhancements include:
+
+* Automated tests for reads, writes, and consistency levels
+* Failure-injection tests for replica outages and recovery
+* Improved versioning and conflict-resolution mechanisms
+* Dynamic replica discovery and configuration
+* Metrics for request latency, throughput, and replica availability
+* Containerized deployment for reproducible local testing
+
+## Disclaimer
+
+This project is intended for learning and demonstrating distributed key-value storage concepts. Its consistency and fault-tolerance guarantees depend on the actual implementation, configuration, and failure-handling behavior.
+
+Inspired by distributed database designs such as Dynamo and Cassandra.

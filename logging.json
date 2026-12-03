@@ -6,7 +6,7 @@
 		}
 	},
 	
-	"handlers": 
+	"handlers": 222222
 	{
 		"console": {
 			"class": "logging.StreamHandler",

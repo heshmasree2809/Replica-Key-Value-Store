@@ -4,7 +4,7 @@ message PutRequest {
     uint32 id = 1;
     uint32 key = 2;
     string value = 3;
-    uint32 consistency_level = 4444444;
+    uint32 consistency_level = 444444;
 }
 
 message GetRequest {
